@@ -23,12 +23,13 @@ import (
 
 // Server serves the REST API.
 type Server struct {
-	Cfg       *config.Config
-	Store     *store.Store
-	Disp      *dispatch.Dispatcher
-	Analytics *analytics.Store
-	Shield    *analytics.ShieldManager
-	LogDir    string
+	Cfg         *config.Config
+	Store       *store.Store
+	Disp        *dispatch.Dispatcher
+	Analytics   *analytics.Store
+	Shield      *analytics.ShieldManager
+	ErrorShares *analytics.ErrorShareStore
+	LogDir      string
 }
 
 type identity struct {
@@ -82,7 +83,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	default:
-		if r.Method != http.MethodGet {
+		if strings.HasPrefix(path, "/api/analytics/app-errors/") && strings.HasSuffix(path, "/share") {
+			if r.Method != http.MethodPost {
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+		} else if strings.HasPrefix(path, "/api/analytics/app-errors/shares/") {
+			if r.Method != http.MethodDelete {
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+		} else if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
@@ -122,6 +133,28 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleAnalyticsExport(w, r)
 	case path == "/api/analytics/bans":
 		s.handleAnalyticsBans(w, r)
+	case path == "/api/analytics/app-telemetry":
+		s.handleAnalyticsAppTelemetry(w, r)
+	case path == "/api/analytics/app-errors":
+		s.handleAnalyticsAppErrorsList(w, r)
+	case strings.HasPrefix(path, "/api/analytics/app-errors/shares/"):
+		token := strings.TrimPrefix(path, "/api/analytics/app-errors/shares/")
+		s.handleAnalyticsAppErrorShareRevoke(w, r, token)
+	case strings.HasPrefix(path, "/api/analytics/app-errors/"):
+		rest := strings.TrimPrefix(path, "/api/analytics/app-errors/")
+		if strings.HasSuffix(rest, "/share") {
+			code := strings.TrimSuffix(rest, "/share")
+			s.handleAnalyticsAppErrorShareCreate(w, r, code)
+			return
+		}
+		if rest == "" || strings.Contains(rest, "/") {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		s.handleAnalyticsAppErrorDetail(w, r, rest)
+	case strings.HasPrefix(path, "/api/public/error-share/"):
+		token := strings.TrimPrefix(path, "/api/public/error-share/")
+		s.handlePublicErrorShare(w, r, token)
 	case strings.HasPrefix(path, "/api/analytics/sites/"):
 		siteName := strings.TrimPrefix(path, "/api/analytics/sites/")
 		if siteName == "" || strings.Contains(siteName, "/") {

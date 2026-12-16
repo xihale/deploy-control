@@ -76,7 +76,16 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("/webhook/github/", &webhook.Handler{Cfg: cfg, Store: st, Disp: disp})
-	apiServer := &api.Server{Cfg: cfg, Store: st, Disp: disp, Analytics: analyticsStore, Shield: shieldMgr, LogDir: cfg.LogDirectory()}
+	errorShares := analytics.NewErrorShareStore(filepath.Join(cfg.WorkRoot(), "error-shares.json"))
+	apiServer := &api.Server{
+		Cfg:         cfg,
+		Store:       st,
+		Disp:        disp,
+		Analytics:   analyticsStore,
+		Shield:      shieldMgr,
+		ErrorShares: errorShares,
+		LogDir:      cfg.LogDirectory(),
+	}
 	mux.Handle("/api/", apiServer)
 	mux.Handle("/healthz", apiServer)
 	webRoot := cfg.WebRoot()

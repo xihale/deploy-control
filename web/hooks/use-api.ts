@@ -9,6 +9,8 @@ import type {
   AnalyticsDimension,
   AnalyticsOverview,
   AnalyticsSiteReport,
+  AppErrorsListResponse,
+  AppTelemetryResponse,
   DeployJob,
   DeployList,
   DeployStatus,
@@ -140,6 +142,38 @@ export function useAnalyticsBans(params: {
   return useSWR(
     token ? [path, token] : null,
     ([p, t]) => getJson<ShieldBansResponse>(p, t),
+    { refreshInterval: 30000, keepPreviousData: true },
+  )
+}
+
+export function useAppTelemetry(
+  site: string | null,
+  params: { range?: string; from?: string; to?: string },
+) {
+  const { token } = useAuth()
+  const path =
+    site && site !== '_all'
+      ? `/api/analytics/app-telemetry${buildQuery({ site, ...params })}`
+      : null
+  return useSWR(
+    token && path ? [path, token] : null,
+    ([p, t]) => getJson<AppTelemetryResponse>(p, t),
+    { refreshInterval: 30000, keepPreviousData: true },
+  )
+}
+
+export function useAppErrors(
+  site: string | null,
+  params: { q?: string; limit?: number; offset?: number },
+) {
+  const { token } = useAuth()
+  const path =
+    site && site !== '_all'
+      ? `/api/analytics/app-errors${buildQuery({ site, ...params })}`
+      : null
+  return useSWR(
+    token && path ? [path, token] : null,
+    ([p, t]) => getJson<AppErrorsListResponse>(p, t),
     { refreshInterval: 30000, keepPreviousData: true },
   )
 }

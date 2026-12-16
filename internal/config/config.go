@@ -41,8 +41,9 @@ type Site struct {
 	Events           []string `yaml:"events"`    // optional GitHub webhook events (push, release); empty defaults to ["push"]
 	Script           string   `yaml:"script"`
 	WebhookSecret    string   `yaml:"webhook_secret"`
-	RunAs            string   `yaml:"run_as"` // optional unix user for CI isolation; empty = current user
-	Hosts            []string `yaml:"hosts"`  // optional extra hostnames mapped to this site for analytics
+	RunAs            string   `yaml:"run_as"`        // optional unix user for CI isolation; empty = current user
+	Hosts            []string `yaml:"hosts"`         // optional extra hostnames mapped to this site for analytics
+	TelemetryDir     string   `yaml:"telemetry_dir"` // optional directory written by goke-telemetry (daily/*.json & errors/*.json)
 	compiledRefRegex *regexp.Regexp
 }
 
@@ -273,6 +274,9 @@ func (c *Config) validate(cfgPath string) error {
 			}
 			s.Hosts = cleanHosts
 		}
+		if strings.TrimSpace(s.TelemetryDir) != "" {
+			s.TelemetryDir = c.resolve(base, s.TelemetryDir, "")
+		}
 	}
 
 	if err := c.validateAnalytics(base); err != nil {
@@ -470,6 +474,15 @@ func (c *Config) SiteByName(name string) (Site, bool) {
 		}
 	}
 	return Site{}, false
+}
+
+// SiteTelemetryDir returns the resolved telemetry_dir for site, or "" if unconfigured.
+func (c *Config) SiteTelemetryDir(name string) string {
+	s, ok := c.SiteByName(name)
+	if !ok {
+		return ""
+	}
+	return s.TelemetryDir
 }
 
 // ValidSHA reports whether s is a plausible git object name (40/64-hex).

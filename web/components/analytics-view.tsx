@@ -33,6 +33,7 @@ import {
   DailyTrendChart,
   HourlyBarChart,
 } from '@/components/analytics-charts'
+import { AppTelemetryPanel } from '@/components/app-telemetry-panel'
 import { useAuth } from '@/components/auth-provider'
 import { ShieldBansPanel } from '@/components/shield-bans-panel'
 import { ErrorState, PageSkeleton } from '@/components/states'
@@ -1037,6 +1038,15 @@ export function AnalyticsView() {
             <BotBreakdownChart
               rows={botSummary.data?.rows ?? []}
               totalBotHits={summary?.bot_hits ?? 0}
+            />
+          )}
+
+          {!isAll && (
+            <AppTelemetryPanel
+              site={activeSite}
+              range={range}
+              from={from}
+              to={to}
             />
           )}
 

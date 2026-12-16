@@ -196,3 +196,61 @@ export interface ShieldBansResponse {
   active_count: number
   rows: ShieldBanRecord[]
 }
+
+export interface AppDailyPoint {
+  date: string
+  dau: number
+}
+
+export interface AppBreakdownItem {
+  key: string
+  count: number
+  share: number
+}
+
+export interface AppTelemetryResponse {
+  enabled: boolean
+  site: string
+  from: string
+  to: string
+  total_dau: number
+  latest_dau: number
+  avg_dau: number
+  peak_dau: number
+  peak_date?: string
+  daily: AppDailyPoint[]
+  versions: AppBreakdownItem[]
+  channels: AppBreakdownItem[]
+  platforms: AppBreakdownItem[]
+  oses: AppBreakdownItem[]
+}
+
+export interface AppErrorRecord {
+  code: string
+  received_at: string
+  platform: string
+  channel: string
+  version: string
+  os: string
+  device_model?: string
+  source: string
+  summary: string
+  detail?: string
+  fatal: boolean
+  note?: string
+}
+
+export interface AppErrorsListResponse {
+  enabled: boolean
+  site: string
+  total: number
+  rows: AppErrorRecord[]
+}
+
+export interface AppErrorShareResponse {
+  token: string
+  code: string
+  site: string
+  path: string
+  expires_at: string
+}
