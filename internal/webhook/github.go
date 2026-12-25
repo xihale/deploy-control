@@ -12,6 +12,8 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"deploycontrol/internal/config"
 	"deploycontrol/internal/dispatch"
@@ -21,11 +23,18 @@ import (
 // maxBodySize caps webhook payloads (GitHub recommends < 25 MiB).
 const maxBodySize = 25 << 20
 
+type pushCommit struct {
+	Added    []string `json:"added"`
+	Modified []string `json:"modified"`
+	Removed  []string `json:"removed"`
+}
+
 // pushPayload is the subset of the GitHub push event we consume.
 type pushPayload struct {
-	Ref        string `json:"ref"`
-	Before     string `json:"before"`
-	After      string `json:"after"`
+	Ref        string       `json:"ref"`
+	Before     string       `json:"before"`
+	After      string       `json:"after"`
+	Commits    []pushCommit `json:"commits"`
 	HeadCommit *struct {
 		ID string `json:"id"`
 	} `json:"head_commit"`
@@ -42,11 +51,24 @@ type releasePayload struct {
 	} `json:"release"`
 }
 
+type pendingPush struct {
+	timer       *time.Timer
+	seq         uint64
+	branch      string
+	sha         string
+	deliveryID  string
+	targetLabel string
+}
+
 // Handler serves POST /webhook/github/{site}.
 type Handler struct {
 	Cfg   *config.Config
 	Store *store.Store
 	Disp  *dispatch.Dispatcher
+
+	mu               sync.Mutex
+	pending          map[string]*pendingPush
+	debounceOverride time.Duration // used by tests to shorten debounce waits
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +123,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		triggerType = store.TriggerPush
 		branch, sha, ok, reason = matchPushTarget(site, payload)
+		if ok && !matchesWatchPaths(site.WatchPaths, payload) {
+			ok = false
+			reason = "no changes in watch_paths"
+		}
 		targetLabel = payload.Ref
 	case "release":
 		var payload releasePayload
@@ -128,6 +154,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if triggerType == store.TriggerPush && site.DebounceSec > 0 {
+		delay := time.Duration(site.DebounceSec) * time.Second
+		if h.debounceOverride > 0 {
+			delay = h.debounceOverride
+		}
+		h.scheduleDebouncedPush(site.Name, deliveryID, branch, sha, targetLabel, delay)
+		log.Printf("webhook: debounced site=%s event=%s target=%s sha=%s delivery=%s delay=%ds", site.Name, event, targetLabel, sha, deliveryID, site.DebounceSec)
+		w.WriteHeader(http.StatusAccepted)
+		fmt.Fprintf(w, `{"queued":false,"debounced":true,"delay_sec":%d,"sha":%q}`, site.DebounceSec, sha)
+		return
+	}
+
 	var (
 		job   store.Job
 		isNew bool
@@ -151,6 +189,75 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	log.Printf("webhook: queued job %d site=%s event=%s target=%s sha=%s delivery=%s", job.ID, site.Name, event, targetLabel, sha, deliveryID)
 	w.WriteHeader(http.StatusAccepted)
 	fmt.Fprintf(w, `{"queued":true,"job_id":%d}`, job.ID)
+}
+
+func (h *Handler) scheduleDebouncedPush(siteName, deliveryID, branch, sha, targetLabel string, delay time.Duration) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.pending == nil {
+		h.pending = make(map[string]*pendingPush)
+	}
+	cur, exists := h.pending[siteName]
+	if exists {
+		cur.timer.Stop()
+		cur.seq++
+	} else {
+		cur = &pendingPush{seq: 1}
+		h.pending[siteName] = cur
+	}
+	seq := cur.seq
+	cur.branch = branch
+	cur.sha = sha
+	cur.deliveryID = deliveryID
+	cur.targetLabel = targetLabel
+	cur.timer = time.AfterFunc(delay, func() {
+		h.mu.Lock()
+		p, ok := h.pending[siteName]
+		if !ok || p.seq != seq {
+			h.mu.Unlock()
+			return
+		}
+		delete(h.pending, siteName)
+		branch, sha, deliveryID, targetLabel := p.branch, p.sha, p.deliveryID, p.targetLabel
+		h.mu.Unlock()
+
+		job, isNew, err := h.Store.EnqueuePush(siteName, deliveryID, branch, sha)
+		if err != nil {
+			log.Printf("webhook: debounced enqueue site=%s: %v", siteName, err)
+			return
+		}
+		if !isNew {
+			log.Printf("webhook: debounced duplicate delivery site=%s delivery=%s job=%d", siteName, deliveryID, job.ID)
+			return
+		}
+		h.Disp.Wake()
+		log.Printf("webhook: queued debounced job %d site=%s target=%s sha=%s delivery=%s", job.ID, siteName, targetLabel, sha, deliveryID)
+	})
+}
+
+// matchesWatchPaths reports whether a push payload touches any configured
+// watch_paths prefix. Empty watch_paths or empty commits list fail open.
+func matchesWatchPaths(watchPaths []string, payload pushPayload) bool {
+	if len(watchPaths) == 0 || len(payload.Commits) == 0 {
+		return true
+	}
+	for _, c := range payload.Commits {
+		for _, lists := range [][]string{c.Added, c.Modified, c.Removed} {
+			for _, f := range lists {
+				f = strings.TrimPrefix(strings.TrimLeft(f, "/"), "./")
+				for _, pat := range watchPaths {
+					if strings.HasSuffix(pat, "/") {
+						if strings.HasPrefix(f, pat) {
+							return true
+						}
+					} else if f == pat || strings.HasPrefix(f, pat+"/") {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 func matchPushTarget(site config.Site, payload pushPayload) (branch, sha string, ok bool, reason string) {

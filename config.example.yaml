@@ -37,6 +37,8 @@ users:
 # ref_regex (optional) matches the full webhook `ref` (e.g. tags) instead of `refs/heads/<branch>`;
 # `branch` remains the default branch for manual deploys and release checkouts.
 # events (optional) lists allowed GitHub webhook events (`push`, `release`); defaults to `["push"]`.
+# watch_paths (optional) limits push deploys to commits touching these path prefixes (e.g. `["landing/"]`).
+# debounce_sec (optional) trailing-edge debounce window in seconds for push events (e.g. `300` = 5 min).
 # run_as (optional) drops to that unix user via `sudo -n -H -u` for CI isolation.
 sites:
   - name: blog
@@ -46,6 +48,8 @@ sites:
     # hosts: [www.blog.example.com]
     # ref_regex: ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$
     # events: [push, release]
+    # watch_paths: [landing/]
+    # debounce_sec: 300
     script: /usr/local/libexec/deploy-blog.sh
     webhook_secret: replace-with-a-long-random-secret
     # run_as: ciblog

@@ -38,7 +38,9 @@ type Site struct {
 	Branch           string   `yaml:"branch"`
 	URL              string   `yaml:"url"`
 	RefRegex         string   `yaml:"ref_regex"` // optional regex matching full webhook ref (e.g. ^refs/tags/web-v[0-9]+\.[0-9]+\.[0-9]+$)
-	Events           []string `yaml:"events"`    // optional GitHub webhook events (push, release); empty defaults to ["push"]
+	Events           []string `yaml:"events"`       // optional GitHub webhook events (push, release); empty defaults to ["push"]
+	WatchPaths       []string `yaml:"watch_paths"`  // optional path prefixes; pushes without matching changes are ignored
+	DebounceSec      int      `yaml:"debounce_sec"` // optional trailing-edge debounce window in seconds for push events
 	Script           string   `yaml:"script"`
 	WebhookSecret    string   `yaml:"webhook_secret"`
 	RunAs            string   `yaml:"run_as"`        // optional unix user for CI isolation; empty = current user
@@ -252,6 +254,21 @@ func (c *Config) validate(cfgPath string) error {
 				normalized = append(normalized, ev)
 			}
 			s.Events = normalized
+		}
+		if s.DebounceSec < 0 {
+			return fmt.Errorf("config: site %q debounce_sec must be >= 0", s.Name)
+		}
+		if len(s.WatchPaths) > 0 {
+			cleanPaths := make([]string, 0, len(s.WatchPaths))
+			for _, raw := range s.WatchPaths {
+				p := strings.TrimSpace(raw)
+				p = strings.TrimPrefix(p, "./")
+				p = strings.TrimLeft(p, "/")
+				if p != "" && !slices.Contains(cleanPaths, p) {
+					cleanPaths = append(cleanPaths, p)
+				}
+			}
+			s.WatchPaths = cleanPaths
 		}
 		if !filepath.IsAbs(s.Script) {
 			return fmt.Errorf("config: site %q script %q must be an absolute path", s.Name, s.Script)
